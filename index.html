@@ -138,8 +138,48 @@ function run(action, data, ok, fail) {
 function setHead(biz, title) { document.getElementById('biz').textContent = biz || 'Work with us'; document.getElementById('title').textContent = title; document.title = title + (biz ? ' - ' + biz : ''); }
 function show() { root.innerHTML = ''; Array.prototype.slice.call(arguments).forEach(function (n) { if (n) root.appendChild(n); }); window.scrollTo(0, 0); }
 function notice(title, text) { setHead('', title); show(el('div', { class: 'card center' }, [el('p', { text: text })])); }
-function pretty(d) { var p = d.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); }
-function addDays(ymd, n) { var p = ymd.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)).toISOString().slice(0, 10); }
+
+/* ---------- DATE + TIME HELPERS (fix for "Invalid Date" and 24-hour time) ---------- */
+function z2(n) { n = String(n); return n.length < 2 ? '0' + n : n; }
+// Accepts: "2026-12-10", "2026-12-10T18:30:00.000Z", "10/12/2026" (DD/MM/YYYY), Date objects. Returns "YYYY-MM-DD" or "".
+function normDate(v) {
+  if (v === null || v === undefined || v === '') return '';
+  var d, m, s;
+  if (Object.prototype.toString.call(v) === '[object Date]') d = v;
+  else {
+    s = String(v).trim();
+    if (/^\d{4}-\d{1,2}-\d{1,2}T.*(Z|[+-]\d{2}:?\d{2})$/i.test(s)) d = new Date(s);            // full ISO with timezone -> local date
+    else if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1] + '-' + z2(m[2]) + '-' + z2(m[3]);
+    else if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/))) return m[3] + '-' + z2(m[2]) + '-' + z2(m[1]);
+    else d = new Date(s);
+  }
+  if (!d || isNaN(d.getTime())) return '';
+  return d.getFullYear() + '-' + z2(d.getMonth() + 1) + '-' + z2(d.getDate());
+}
+function pretty(v) {
+  var d = normDate(v);
+  if (!d) return v ? String(v) : '';
+  var p = d.split('-');
+  return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+function addDays(ymd, n) { var p = normDate(ymd).split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)).toISOString().slice(0, 10); }
+// Accepts: "18:30", "18:30:00", "6:30 PM", 0.7708 (sheet fraction), ISO date-time. Returns "6:30 PM" or "".
+function fmtTime(v) {
+  if (v === null || v === undefined || v === '') return '';
+  var s = String(v).trim(), m, mins;
+  if ((m = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])\.?m\.?$/i))) return (+m[1]) + ':' + m[2] + ' ' + m[3].toUpperCase() + 'M';   // already 12-hour
+  if ((m = s.match(/^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/))) mins = (+m[1]) * 60 + (+m[2]);
+  else if (/^0?\.\d+$|^[01](\.\d+)?$/.test(s) && !isNaN(+s)) mins = Math.round(+s * 1440);
+  else {
+    var d = Object.prototype.toString.call(v) === '[object Date]' ? v : new Date(s);
+    if (isNaN(d.getTime())) return s;
+    mins = Math.round(d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60);
+  }
+  mins = ((mins % 1440) + 1440) % 1440;
+  var h = Math.floor(mins / 60), mi = mins % 60, ap = h >= 12 ? 'PM' : 'AM';
+  return (h % 12 || 12) + ':' + z2(mi) + ' ' + ap;
+}
+
 function msgBox(text, kind) { return el('div', { class: 'msg ' + kind, role: kind === 'err' ? 'alert' : 'status', text: text }); }
 function carryBox(items) {
   if (!items || !items.length) return null;
@@ -236,6 +276,10 @@ function startCommon() {
   setHead('', 'Loading…');
   run('publicAvailabilityInfo', {}, function (i) {
     if (i.state !== 'ok') return notice('Not available', 'This service is not available right now. Please contact the team.');
+    // normalise dates coming from the server so they are always YYYY-MM-DD
+    var nd = {}; Object.keys(i.dates || {}).forEach(function (k) { var n = normDate(k); if (n) nd[n] = (nd[n] || 0) + (i.dates[k] || 0); });
+    i.dates = nd;
+    i.today = normDate(i.today) || normDate(new Date());
     INFO = i; OPTS = i; setHead(i.business, 'Which days are you free? 🍦'); renderCommon();
   }, function (m) { notice('Could not load', m); });
 }
@@ -278,9 +322,10 @@ function loadEvents(d) {
     slot.appendChild(el('h2', { text: 'Open events on ' + pretty(d) }));
     res.projects.forEach(function (p) {
       var link = '?project=' + encodeURIComponent(p.projectId) + '&t=' + encodeURIComponent(p.token) + '&from=days';
+      var rt = fmtTime(p.reportingTime), st = fmtTime(p.startTime);
       slot.appendChild(el('div', { class: 'card' }, [
         el('b', { text: p.name }), el('div', { class: 'sub', text: [p.eventType, p.venue].filter(Boolean).join(' · ') }),
-        el('div', { text: (p.reportingTime ? 'Report at ' + p.reportingTime : '') + (p.startTime ? ' · starts ' + p.startTime : '') }),
+        el('div', { text: (rt ? 'Report at ' + rt : '') + (st ? (rt ? ' · ' : '') + 'starts ' + st : '') }),
         el('div', { text: p.roles.map(function (r) { return r.role + ' Rs ' + r.wage; }).join(' · ') }),
         el('a', { class: 'btn small', href: link, text: 'Apply for this event' })]));
     });
@@ -299,8 +344,8 @@ function availForm() {
     var d = f.data(); d.dates = sortedPicks(); d.note = note.value.trim();
     run('publicSubmitAvailability', d, function (r) {
       var lines = [];
-      if (r.saved.length) lines.push('Thank you, ' + r.name + '! We have noted that you are free on: ' + r.saved.map(pretty).join(', ') + '.');
-      if (r.skipped.length) lines.push('You had already told us about: ' + r.skipped.map(pretty).join(', ') + '.');
+      if (r.saved && r.saved.length) lines.push('Thank you, ' + r.name + '! We have noted that you are free on: ' + r.saved.map(pretty).join(', ') + '.');
+      if (r.skipped && r.skipped.length) lines.push('You had already told us about: ' + r.skipped.map(pretty).join(', ') + '.');
       setHead(INFO.business, 'Thank you!');
       show(el('div', { class: 'card' }, [el('p', { text: lines.join(' ') }), el('p', { class: 'sub', text: 'The team will call or message you on WhatsApp when there is work. You can close this page.' })]),
         el('a', { class: 'btn ghost', href: location.pathname, text: 'Add more days' }));
@@ -328,7 +373,7 @@ function statusCard() {
     e.preventDefault(); out.innerHTML = '';
     run('publicCheckStatus', { ref: ref.value.trim(), mobile: (OPTS.countryCode || '+91') + mob.value.replace(/\D/g, '').replace(/^0+/, '') }, function (r) {
       var kind = r.status === 'approved' ? 'good' : r.status === 'rejected' ? 'err' : 'wait';
-      var t = r.status === 'approved' ? 'Approved for ' + r.project + ' as ' + r.role + '. Date ' + r.date + ', report at ' + r.reportingTime + ', ' + r.venue + '. Wage Rs ' + r.wage + '.'
+      var t = r.status === 'approved' ? 'Approved for ' + r.project + ' as ' + r.role + '. Date ' + pretty(r.date) + ', report at ' + fmtTime(r.reportingTime) + ', ' + r.venue + '. Wage Rs ' + r.wage + '.'
         : r.status === 'rejected' ? 'Sorry, you were not selected for ' + r.project + '.' : (r.waitlisted ? 'You are on the waiting list for ' : 'Your application is under review for ') + r.project + '.';
       out.appendChild(msgBox(t, kind)); if (r.carry && r.carry.length) out.appendChild(carryBox(r.carry));
     }, function (m) { out.appendChild(msgBox(m, 'err')); });
@@ -337,7 +382,8 @@ function statusCard() {
 }
 function renderEvent(p) {
   setHead(OPTS.business, p.name);
-  var rows = [['Date', pretty(p.eventDate)], ['Reporting', p.reportingTime], ['Time', [p.startTime, p.endTime].filter(Boolean).join(' – ')], ['Venue', p.venue]].filter(function (r) { return r[1]; });
+  var timeRange = [fmtTime(p.startTime), fmtTime(p.endTime)].filter(Boolean).join(' – ');
+  var rows = [['Date', pretty(p.eventDate)], ['Reporting', fmtTime(p.reportingTime)], ['Time', timeRange], ['Venue', p.venue]].filter(function (r) { return r[1]; });
   var details = el('dl', null, []); rows.forEach(function (r) { details.appendChild(el('dt', { text: r[0] })); details.appendChild(el('dd', { text: r[1] })); });
   if (p.mapUrl && /^https?:\/\//i.test(p.mapUrl)) { details.appendChild(el('dt', { text: 'Map' })); details.appendChild(el('dd', null, [el('a', { href: p.mapUrl, target: '_blank', rel: 'noopener', text: 'Open in Maps' })])); }
   var nodes = [];
