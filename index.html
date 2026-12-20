@@ -197,6 +197,22 @@ function personFields(roles, opts) {
     if (!f.photo.files[0]) return;
     resizePhoto(f.photo.files[0], function (d) { f.photoData = d; f.preview.src = d; }, function (m) { f.photoMsg.appendChild(msgBox(m, 'err')); });
   });
+  f.location = el('input', { id: 'f_loc', maxlength: '120', autocomplete: 'address-level2', placeholder: 'Area and town, e.g. Anna Nagar, Chennai' });
+  f.geo = ''; f.geoMsg = el('div', { class: 'sub' });
+  f.geoBtn = el('button', { type: 'button', class: 'ghost', text: '📍 Use my current location' });
+  f.geoBtn.addEventListener('click', function () {
+    f.geoMsg.textContent = '';
+    if (!navigator.geolocation) { f.geoMsg.textContent = 'Your phone does not share location here. Please type your area.'; return; }
+    f.geoBtn.disabled = true; f.geoBtn.textContent = 'Finding you…';
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      f.geo = pos.coords.latitude.toFixed(5) + ',' + pos.coords.longitude.toFixed(5);
+      f.geoBtn.disabled = false; f.geoBtn.textContent = '📍 Location added ✓';
+      f.geoMsg.textContent = 'Your location is shared with the team only.';
+    }, function () {
+      f.geoBtn.disabled = false; f.geoBtn.textContent = '📍 Use my current location';
+      f.geoMsg.textContent = 'Location was not allowed. Please type your area instead.';
+    }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+  });
   f.consent = el('input', { type: 'checkbox', id: 'f_consent' });
   f.experience = el('textarea', { id: 'f_exp', rows: '2', maxlength: '300', placeholder: 'For example: 2 years in wedding catering' });
   f.mobileFull = function () { return f.cc.value + f.mobile.value.replace(/\D/g, '').replace(/^0+/, ''); };
@@ -205,19 +221,22 @@ function personFields(roles, opts) {
     if (f.name.value.trim().length < 2) return 'Please enter your full name.';
     if (f.mobile.value.replace(/\D/g, '').length < 8) return 'Please enter your mobile number.';
     if (OPTS.requireGender !== false && !f.genderVal) return 'Please choose male or female.';
+    if (OPTS.requireLocation !== false && f.location.value.trim().length < 2 && !f.geo) return 'Please enter your area / town.';
     if (OPTS.requirePhoto && !f.photoData) return 'Please add your photo.';
     if (OPTS.requireAadhaar && !f.aad()) return 'Please enter your Aadhaar number.';
     if (f.aad() && !aadhaarOk(f.aad())) return 'Please check your Aadhaar number. It has 12 digits.';
     if ((f.photoData || f.aad()) && !f.consent.checked) return 'Please tick the box to allow us to keep your photo and Aadhaar number.';
     return '';
   };
-  f.data = function () { return { name: f.name.value.trim(), mobile: f.mobileFull(), role: f.role.value, gender: f.genderVal, aadhaar: f.aad(), photo: f.photoData, consent: f.consent.checked, experience: f.experience.value.trim() }; };
+  f.data = function () { return { name: f.name.value.trim(), mobile: f.mobileFull(), role: f.role.value, gender: f.genderVal, aadhaar: f.aad(), photo: f.photoData, consent: f.consent.checked, experience: f.experience.value.trim(),
+    location: f.location.value.trim() || (f.geo ? 'Shared location' : ''), geo: f.geo }; };
   f.nodes = function () {
     var req = function (on) { return on ? '' : ' (optional)'; };
     return [
       el('label', { for: 'f_name', text: 'Full name' }), f.name,
       el('label', { for: 'f_mobile', text: 'Mobile number' }), el('div', { class: 'row' }, [f.cc, f.mobile]),
       el('label', { text: 'I am' }), f.genderBox,
+      el('label', { for: 'f_loc' }, ['Where do you live?' + req(OPTS.requireLocation !== false), el('span', { class: 'hint', text: 'Helps the team give you work close to home.' })]), f.location, f.geoBtn, f.geoMsg,
       opts && opts.noRole ? null : el('label', { for: 'f_role', text: opts && opts.roleLabel || 'Job role' }), opts && opts.noRole ? null : f.role,
       el('label', { for: 'f_photo' }, ['Your photo' + req(OPTS.requirePhoto), el('span', { class: 'hint', text: 'A clear face photo. It helps the team to recognise you on the day.' })]),
       el('div', { class: 'photo' }, [f.preview, f.photo]), f.photoMsg,
