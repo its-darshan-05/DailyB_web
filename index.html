@@ -93,6 +93,12 @@
   .pill.on { background:var(--sky); border-color:#5BB6F5; } .pill.on.f { background:var(--pink); border-color:#FF6FA9; }
   .back { display:inline-block; margin:6px 0 10px; color:var(--berry); font-weight:700; text-decoration:none; }
   footer { text-align:center; color:var(--muted); font-size:.82rem; padding:0 16px 28px; }
+.regno { font-family:var(--fun); font-size:2.3rem; letter-spacing:.1em; color:var(--grape); line-height:1.1; }
+  .regcard { text-align:center; border-color:var(--lilac) !important; box-shadow:0 5px 0 var(--lilac) !important; }
+  .mode { display:flex; gap:8px; margin:0 0 6px; }
+  .mode button { margin:0; flex:1; padding:10px 6px; font-size:1rem; box-shadow:0 3px 0 var(--lilac); background:#fff; color:var(--grape); border:3px solid var(--line); }
+  .mode button[aria-pressed="true"] { background:linear-gradient(90deg,#D62F78,#8E44E8); color:#fff; border-color:transparent; box-shadow:0 3px 0 #4B2A8F; }
+  a.btn.wa { background:#25D366; box-shadow:0 5px 0 #128C4B; }
 .btnlink { display:inline-block; margin-top:10px; padding:10px 16px; border-radius:999px; background:var(--berry); color:#fff; font-weight:700; text-decoration:none; }
 </style>
 </head>
@@ -121,6 +127,7 @@ var API = String((window.DAILYB_CONFIG || {}).api || '');
 var qs = new URLSearchParams(location.search);
 var ME = (qs.get('me') || '').replace(/[^A-Za-z0-9]/g, '');
 var PID = (qs.get('project') || '').replace(/[^A-Za-z0-9_-]/g, ''), TOKEN = (qs.get('t') || '').replace(/[^A-Za-z0-9_-]/g, ''), FROM_LIST = qs.get('from') === 'days';
+var WA_TEAM = String((window.DAILYB_CONFIG || {}).whatsapp || '919789255100').replace(/\D/g, '');
 var root = document.getElementById('root'), OPTS = { requirePhoto: true, requireAadhaar: true, requireGender: true, countryCode: '+91' };
 
 function el(tag, props, kids) {
@@ -150,6 +157,28 @@ function carryBox(items) {
   return el('div', { class: 'card' }, [el('b', { text: '🎒 Please carry with you' }), el('ul', { class: 'carry' }, items.map(function (x) { return el('li', { text: x }); }))]);
 }
 
+/* ---------- register number: remembered on this phone so next time only the number + mobile are needed ---------- */
+function savedMe() { try { return JSON.parse(localStorage.getItem('dailyb_me') || 'null') || {}; } catch (e) { return {}; } }
+function rememberMe(o) { try { localStorage.setItem('dailyb_me', JSON.stringify(Object.assign(savedMe(), o))); } catch (e) { /* private mode */ } }
+function regNoCard(no, sub) {
+  if (!no) return null;
+  return el('div', { class: 'card regcard' }, [el('div', { class: 'sub', text: 'Your register number' }), el('div', { class: 'regno', text: no }),
+    el('p', { class: 'sub', text: sub || 'Next time you apply, choose "I have a register number" and give this number with your mobile. No need to upload your photo or Aadhaar again.' })]);
+}
+function waUrl(lines) { return 'https://wa.me/' + WA_TEAM + '?text=' + encodeURIComponent(lines.filter(Boolean).join('\n')); }
+/** Big green button + opens WhatsApp by itself after a moment (falls back to the same tab if pop-ups are blocked). */
+function waCard(url) {
+  if (!WA_TEAM) return null;
+  var note = el('p', { class: 'sub', text: 'Opening WhatsApp with your details… Just press Send.' });
+  setTimeout(function () {
+    var w = null; try { w = window.open(url, '_blank'); } catch (e) { w = null; }
+    if (!w) { try { location.href = url; } catch (e) { /* the button is there */ } }
+    note.textContent = 'If WhatsApp did not open, tap the green button.';
+  }, 1200);
+  return el('div', { class: 'card center', style: 'padding:16px' }, [el('b', { text: '💬 Send your details to the team on WhatsApp' }), note,
+    el('a', { class: 'btn wa', href: url, target: '_blank', rel: 'noopener', text: 'Send on WhatsApp' })]);
+}
+
 /* ---------- Aadhaar check (same checksum the server uses) ---------- */
 var VD = [[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]];
 var VP = [[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],[9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]];
@@ -173,12 +202,18 @@ function resizePhoto(file, done, fail) {
 
 /* ---------- the "about you" fields, shared by the event form and the availability form ---------- */
 function personFields(roles, opts) {
-  var f = {}, ccs = ['+91', '+971', '+94', '+977', '+880', '+1', '+44'];
+  var me = savedMe();
+  var f = { mode: me.registerNo ? 'back' : 'new' }, ccs = ['+91', '+971', '+94', '+977', '+880', '+1', '+44'];
   if (ccs.indexOf(OPTS.countryCode) < 0) ccs.unshift(OPTS.countryCode);
   f.name = el('input', { id: 'f_name', autocomplete: 'name', maxlength: '80', required: 'required' });
   f.cc = el('select', { id: 'f_cc', 'aria-label': 'Country code' }, ccs.map(function (c) { var o = el('option', { value: c, text: c }); if (c === OPTS.countryCode) o.selected = true; return o; }));
   f.mobile = el('input', { id: 'f_mobile', type: 'tel', inputmode: 'numeric', autocomplete: 'tel-national', placeholder: '98765 43210', maxlength: '14', required: 'required' });
   f.mobile.addEventListener('input', function () { f.mobile.value = f.mobile.value.replace(/[^\d ]/g, ''); });
+  f.regNo = el('input', { id: 'f_regno', placeholder: 'W0012', autocapitalize: 'characters', autocomplete: 'off', maxlength: '12' });
+  if (me.registerNo) f.regNo.value = me.registerNo;
+  if (me.mobile) f.mobile.value = me.mobile;
+  if (me.cc) Array.prototype.forEach.call(f.cc.options, function (o) { o.selected = o.value === me.cc; });
+  if (me.name) f.name.value = me.name;
   f.genderVal = '';
   f.genderBox = el('div', { class: 'pills', role: 'radiogroup', 'aria-label': 'Gender' });
   [['male', '👦 Male', ''], ['female', '👧 Female', ' f']].forEach(function (g) {
@@ -218,6 +253,11 @@ function personFields(roles, opts) {
   f.mobileFull = function () { return f.cc.value + f.mobile.value.replace(/\D/g, '').replace(/^0+/, ''); };
   f.aad = function () { return f.aadhaar.value.replace(/\D/g, ''); };
   f.check = function () {
+    if (f.mode === 'back') {
+      if (!/^W\d{1,8}$/i.test(f.regNo.value.replace(/[\s-]/g, ''))) return 'Please enter your register number. It looks like W0012.';
+      if (f.mobile.value.replace(/\D/g, '').length < 8) return 'Please enter the mobile number you registered with.';
+      return '';
+    }
     if (f.name.value.trim().length < 2) return 'Please enter your full name.';
     if (f.mobile.value.replace(/\D/g, '').length < 8) return 'Please enter your mobile number.';
     if (OPTS.requireGender !== false && !f.genderVal) return 'Please choose male or female.';
@@ -228,22 +268,44 @@ function personFields(roles, opts) {
     if ((f.photoData || f.aad()) && !f.consent.checked) return 'Please tick the box to allow us to keep your photo and Aadhaar number.';
     return '';
   };
-  f.data = function () { return { name: f.name.value.trim(), mobile: f.mobileFull(), role: f.role.value, gender: f.genderVal, aadhaar: f.aad(), photo: f.photoData, consent: f.consent.checked, experience: f.experience.value.trim(),
+  f.data = function () {
+    if (f.mode === 'back') return { registerNo: f.regNo.value.replace(/[\s-]/g, '').toUpperCase(), mobile: f.mobileFull(), role: f.role.value };
+    return { name: f.name.value.trim(), mobile: f.mobileFull(), role: f.role.value, gender: f.genderVal, aadhaar: f.aad(), photo: f.photoData, consent: f.consent.checked, experience: f.experience.value.trim(),
     location: f.location.value.trim() || (f.geo ? 'Shared location' : ''), geo: f.geo }; };
+  /** after a successful send: remember who this is on this phone */
+  f.remember = function (r) { if (r && r.registerNo) rememberMe({ registerNo: r.registerNo, name: r.name || f.name.value.trim(), mobile: f.mobile.value, cc: f.cc.value }); };
   f.nodes = function () {
     var req = function (on) { return on ? '' : ' (optional)'; };
-    return [
-      el('label', { for: 'f_name', text: 'Full name' }), f.name,
-      el('label', { for: 'f_mobile', text: 'Mobile number' }), el('div', { class: 'row' }, [f.cc, f.mobile]),
+    var only = function (mode, kids) { var d = el('div', { 'data-only': mode }, kids); return d; };
+    var bNew = el('button', { type: 'button', text: '🙋 First time here' }), bBack = el('button', { type: 'button', text: '🎫 I have a register number' });
+    var box = [];
+    var paint = function () {
+      bNew.setAttribute('aria-pressed', f.mode === 'new' ? 'true' : 'false'); bBack.setAttribute('aria-pressed', f.mode === 'back' ? 'true' : 'false');
+      box.forEach(function (n) { n.style.display = n.getAttribute('data-only') === f.mode ? '' : 'none'; });
+    };
+    bNew.addEventListener('click', function () { f.mode = 'new'; paint(); });
+    bBack.addEventListener('click', function () { f.mode = 'back'; paint(); f.regNo.focus(); });
+    box = [
+      only('back', [el('p', { class: 'sub', text: 'Worked with us before? Your photo and Aadhaar are already with us. Just give your register number and mobile number.' }),
+        el('label', { for: 'f_regno' }, ['Register number', el('span', { class: 'hint', text: 'It starts with W, for example W0012. It is in your earlier WhatsApp message from the team.' })]), f.regNo]),
+      only('new', [el('label', { for: 'f_name', text: 'Full name' }), f.name])
+    ];
+    var shared1 = [el('label', { for: 'f_mobile', text: 'Mobile number' }), el('div', { class: 'row' }, [f.cc, f.mobile])];
+    var rest = only('new', [
       el('label', { text: 'I am' }), f.genderBox,
-      el('label', { for: 'f_loc' }, ['Where do you live?' + req(OPTS.requireLocation !== false), el('span', { class: 'hint', text: 'Helps the team give you work close to home.' })]), f.location, f.geoBtn, f.geoMsg,
-      opts && opts.noRole ? null : el('label', { for: 'f_role', text: opts && opts.roleLabel || 'Job role' }), opts && opts.noRole ? null : f.role,
+      el('label', { for: 'f_loc' }, ['Where do you live?' + req(OPTS.requireLocation !== false), el('span', { class: 'hint', text: 'Helps the team give you work close to home.' })]), f.location, f.geoBtn, f.geoMsg
+    ]);
+    var shared2 = opts && opts.noRole ? [] : [el('label', { for: 'f_role', text: opts && opts.roleLabel || 'Job role' }), f.role];
+    var rest2 = only('new', [
       el('label', { for: 'f_photo' }, ['Your photo' + req(OPTS.requirePhoto), el('span', { class: 'hint', text: 'A clear face photo. It helps the team to recognise you on the day.' })]),
       el('div', { class: 'photo' }, [f.preview, f.photo]), f.photoMsg,
       el('label', { for: 'f_aad' }, ['Aadhaar number' + req(OPTS.requireAadhaar), el('span', { class: 'hint', text: 'Used only for identity at the venue. You do not need to enter it again next time.' })]), f.aadhaar,
       el('label', { for: 'f_exp' }, ['Experience', el('span', { class: 'hint', text: 'Optional' })]), f.experience,
       el('label', { class: 'check', for: 'f_consent' }, [f.consent, 'I allow this business to keep my photo and Aadhaar number to verify who I am for work. I can ask for them to be removed.'])
-    ];
+    ]);
+    box.push(rest, rest2);
+    paint();
+    return [el('div', { class: 'mode', role: 'group', 'aria-label': 'Have you registered with us before?' }, [bNew, bBack]), box[0], box[1]].concat(shared1, [rest], shared2, [rest2]);
   };
   return f;
 }
@@ -321,11 +383,15 @@ function availForm() {
     btn.disabled = true; btn.textContent = 'Sending…';
     var d = f.data(); d.dates = sortedPicks(); d.note = note.value.trim();
     run('publicSubmitAvailability', d, function (r) {
+      f.remember(r);
       var lines = [];
       if (r.saved.length) lines.push('Thank you, ' + r.name + '! We have noted that you are free on: ' + r.saved.map(pretty).join(', ') + '.');
       if (r.skipped.length) lines.push('You had already told us about: ' + r.skipped.map(pretty).join(', ') + '.');
       setHead(INFO.business, 'Thank you!');
-      show(el('div', { class: 'card' }, [el('p', { text: lines.join(' ') }), el('p', { class: 'sub', text: 'The team will call or message you on WhatsApp when there is work. You can close this page.' })]),
+      var wa = r.saved.length ? waUrl(['Hello ' + (INFO.business || 'team') + ', I am free to work.', 'Name: ' + r.name, r.registerNo ? 'Register number: ' + r.registerNo : '', 'Mobile: ' + d.mobile,
+        'Free on: ' + r.saved.map(pretty).join(', '), d.role ? 'Preferred job: ' + d.role : '', d.note ? 'Note: ' + d.note : '', r.registerNo ? '(My details are already with you under my register number.)' : '']) : '';
+      show(el('div', { class: 'card' }, [el('p', { text: lines.join(' ') }), el('p', { class: 'sub', text: 'The team will call or message you on WhatsApp when there is work.' })]),
+        regNoCard(r.registerNo), wa ? waCard(wa) : null,
         el('a', { class: 'btn ghost', href: location.pathname, text: 'Add more days' }));
     }, function (m) { btn.disabled = false; btn.textContent = 'I am available'; holder.appendChild(msgBox(m, 'err')); });
   });
@@ -356,6 +422,7 @@ function statusCard() {
       if (r.status === 'approved') t = 'Approved for ' + r.project + ' as ' + r.role + '. Date ' + pretty(r.date) + ', report at ' + t12(r.reportingTime) + ', ' + r.venue + '. Wage Rs ' + r.wage + '.';
       if (r.status === 'cancelled') { t = 'This booking for ' + r.project + ' was cancelled.'; kind = 'err'; }
       out.appendChild(msgBox(t, kind)); if (r.carry && r.carry.length) out.appendChild(carryBox(r.carry));
+      if (r.registerNo) { out.appendChild(regNoCard(r.registerNo)); rememberMe({ registerNo: r.registerNo }); }
       if (r.myLink && /^https?:\/\//i.test(r.myLink)) out.appendChild(el('a', { class: 'btnlink', href: r.myLink, text: 'Open my bookings →' }));
     }, function (m) { out.appendChild(msgBox(m, 'err')); });
   });
@@ -394,9 +461,15 @@ function renderEvent(p) {
       btn.disabled = true; btn.textContent = 'Sending…';
       var d = f.data(); d.projectId = PID; d.t = TOKEN;
       run('publicRegister', d, function (r) {
+        f.remember(r);
         setHead(OPTS.business, 'Application sent');
-        show(el('div', { class: 'card center' }, [el('p', { text: r.waitlisted ? 'You are on the waiting list.' : 'Thank you! Your application was received.' }), el('div', { class: 'ref', text: r.reference }),
-          el('p', { class: 'sub', text: 'Save this reference number. Use it with your mobile number to check your status.' })]), carryBox(p.carry));
+        var wa = waUrl(['Hello ' + (OPTS.business || 'team') + ', I have applied for work.', 'Name: ' + r.name, 'Register number: ' + r.registerNo, 'Mobile: ' + d.mobile,
+          'Event: ' + r.project + (r.date ? ' (' + pretty(r.date) + ')' : ''), 'Role: ' + r.role, 'Application reference: ' + r.reference, r.waitlisted ? '(waiting list)' : '',
+          r.returning ? '(I am already registered. My photo and Aadhaar are with you under my register number.)' : '']);
+        show(el('div', { class: 'card center' }, [el('p', { text: r.waitlisted ? 'You are on the waiting list.' : 'Thank you, ' + r.name + '! Your application was received.' }),
+          el('div', { class: 'sub', text: 'Application reference' }), el('div', { class: 'ref', text: r.reference }),
+          el('p', { class: 'sub', text: 'Use the reference with your mobile number to check your status.' })]),
+          regNoCard(r.registerNo), waCard(wa), carryBox(p.carry));
       }, function (m) { btn.disabled = false; btn.textContent = 'Apply for this event'; holder.appendChild(msgBox(m, 'err')); });
     });
     f.nodes().forEach(function (n) { s.form.appendChild(n); });
@@ -415,7 +488,8 @@ function startMine() {
 function renderMine(r) {
   if (r.state === 'unavailable') return notice('Not available', 'This page is not available right now. Please contact the team.');
   OPTS = r; setHead(r.business, 'My bookings');
-  var nodes = [el('p', { class: 'sub', text: 'Hi ' + r.name + '! Here are your bookings. Keep this link private.' })];
+  var nodes = [el('p', { class: 'sub', text: 'Hi ' + r.name + '! Here are your bookings. Keep this link private.' }), regNoCard(r.registerNo)];
+  if (r.registerNo) rememberMe({ registerNo: r.registerNo, name: r.name });
   if (!r.bookings.length) nodes.push(el('div', { class: 'card center' }, [el('p', { text: 'You have no upcoming bookings.' })]));
   r.bookings.forEach(function (b) {
     var st = b.status === 'approved' ? ['good', '✅ Confirmed'] : b.status === 'pending' ? ['wait', b.waitlisted ? '⏳ Waiting list' : '⏳ Waiting for approval']
